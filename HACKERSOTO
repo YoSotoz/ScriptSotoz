@@ -1,0 +1,151 @@
+-- SCRIPT: SILENT AIM + MENU HACKER + FOV VISUAL (celular)
+local Players = game:GetService("Players")
+local RunService = game:GetService("RunService")
+local Workspace = game:GetService("Workspace")
+local UserInputService = game:GetService("UserInputService")
+
+local player = Players.LocalPlayer
+local camera = Workspace.CurrentCamera
+
+-- 🎯 Silent Aim FOV (campo de visión)
+local FOV_RADIUS = 100
+local silentAimActive = false
+local espActive = false
+local noclipActive = false
+
+-- 🟢 Crear GUI
+local gui = Instance.new("ScreenGui", game.CoreGui)
+gui.ResetOnSpawn = false
+gui.Name = "HackMenu"
+
+-- 🔲 Marco del menú
+local frame = Instance.new("Frame", gui)
+frame.Size = UDim2.new(0, 180, 0, 210)
+frame.Position = UDim2.new(0, 20, 1, -250)
+frame.BackgroundColor3 = Color3.new(0, 0, 0)
+frame.BackgroundTransparency = 0.3
+frame.BorderSizePixel = 0
+
+-- 📦 Crear botón función
+local function createButton(text, yOffset, callback)
+	local btn = Instance.new("TextButton", frame)
+	btn.Size = UDim2.new(1, -20, 0, 40)
+	btn.Position = UDim2.new(0, 10, 0, yOffset)
+	btn.Text = text
+	btn.TextScaled = true
+	btn.BackgroundColor3 = Color3.fromRGB(40, 40, 40)
+	btn.TextColor3 = Color3.new(1, 1, 1)
+	btn.BorderSizePixel = 0
+	btn.MouseButton1Click:Connect(callback)
+	return btn
+end
+
+-- 🟡 BOTONES
+local silentBtn = createButton("SILENT AIM: OFF", 10, function()
+	silentAimActive = not silentAimActive
+	silentBtn.Text = "SILENT AIM: " .. (silentAimActive and "ON" or "OFF")
+end)
+
+local espBtn = createButton("ESP: OFF", 60, function()
+	espActive = not espActive
+	espBtn.Text = "ESP: " .. (espActive and "ON" or "OFF")
+end)
+
+local noclipBtn = createButton("NOCLIP: OFF", 110, function()
+	noclipActive = not noclipActive
+	noclipBtn.Text = "NOCLIP: " .. (noclipActive and "ON" or "OFF")
+end)
+
+local toggleMenuBtn = createButton("OCULTAR MENÚ", 160, function()
+	frame.Visible = not frame.Visible
+	toggleMenuBtn.Text = frame.Visible and "OCULTAR MENÚ" or "MOSTRAR MENÚ"
+end)
+
+-- 🔵 FOV CÍRCULO
+local fovCircle = Drawing.new("Circle")
+fovCircle.Position = Vector2.new(camera.ViewportSize.X/2, camera.ViewportSize.Y/2)
+fovCircle.Radius = FOV_RADIUS
+fovCircle.Color = Color3.fromRGB(0, 255, 0)
+fovCircle.Thickness = 2
+fovCircle.Filled = false
+fovCircle.Visible = true
+
+-- 🔦 ESP: Bordes verdes
+local function highlightEnemy(enemy)
+	if enemy:FindFirstChild("HumanoidRootPart") and not enemy:FindFirstChild("HIGHLIGHT") then
+		local h = Instance.new("Highlight")
+		h.Name = "HIGHLIGHT"
+		h.FillTransparency = 1
+		h.OutlineTransparency = 0
+		h.OutlineColor = Color3.fromRGB(0, 255, 0)
+		h.Adornee = enemy
+		h.Parent = enemy
+	end
+end
+
+-- 🎯 Buscar enemigo dentro del FOV
+local function getEnemyInFOV()
+	local closest = nil
+	local minDist = FOV_RADIUS
+
+	for _, model in pairs(Workspace:GetChildren()) do
+		if model:IsA("Model") and model:FindFirstChild("HumanoidRootPart") and model.Name == "Enemy" then
+			local screenPos, onScreen = camera:WorldToViewportPoint(model.HumanoidRootPart.Position)
+			if onScreen then
+				local dist = (Vector2.new(screenPos.X, screenPos.Y) - Vector2.new(camera.ViewportSize.X/2, camera.ViewportSize.Y/2)).Magnitude
+				if dist < minDist then
+					closest = model
+					minDist = dist
+				end
+			end
+		end
+	end
+
+	return closest
+end
+
+-- 🚫 NOCLIP
+RunService.Stepped:Connect(function()
+	if noclipActive and player.Character then
+		for _, part in pairs(player.Character:GetDescendants()) do
+			if part:IsA("BasePart") then
+				part.CanCollide = false
+			end
+		end
+	end
+end)
+
+-- 🔄 LOOP
+RunService.RenderStepped:Connect(function()
+	fovCircle.Position = Vector2.new(camera.ViewportSize.X/2, camera.ViewportSize.Y/2)
+	fovCircle.Visible = silentAimActive
+
+	for _, model in pairs(Workspace:GetChildren()) do
+		if model:IsA("Model") and model.Name == "Enemy" then
+			if espActive then
+				highlightEnemy(model)
+			elseif model:FindFirstChild("HIGHLIGHT") then
+				model.HIGHLIGHT:Destroy()
+			end
+		end
+	end
+end)
+
+-- ✏️ REDIRECCIÓN DE BALAS (SILENT AIM)
+local old
+old = hookmetamethod(game, "__namecall", function(self, ...)
+	local args = {...}
+	local method = getnamecallmethod()
+
+	if silentAimActive and method == "FindPartOnRayWithIgnoreList" and not checkcaller() then
+		local target = getEnemyInFOV()
+		if target and target:FindFirstChild("HumanoidRootPart") then
+			local hrp = target.HumanoidRootPart
+			local origin = args[1].Origin
+			local newRay = Ray.new(origin, (hrp.Position - origin).Unit * 500)
+			return old(self, newRay, unpack(args, 2))
+		end
+	end
+
+	return old(self, ...)
+end)
